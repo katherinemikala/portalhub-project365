@@ -35,6 +35,8 @@ class App : Application() {
     /** The board currently on screen, if any — used for live scale preview. */
     var activeBoard: BoardController? = null
 
+    var lastInboxEvents: Map<String, List<EventInstance>> = emptyMap()
+
     /** Last synced events, so a rebuilt board paints instantly instead of empty. */
     @Volatile var lastEvents: List<EventInstance> = emptyList()
 

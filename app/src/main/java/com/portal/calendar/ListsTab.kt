@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.widget.Toast
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -25,6 +26,7 @@ import kotlin.math.roundToInt
  */
 class ListsTab(
     private val ctx: Context,
+    private val board: DailyBoard? = null,
     private val gate: (action: () -> Unit) -> Unit = { it() }
 ) {
 
@@ -46,43 +48,45 @@ class ListsTab(
         }
 
         // Left rail: the lists ------------------------------------------------
-        val railCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        railCol.addView(TextView(ctx).apply {
-            text = "LISTS"
-            textSize = 13f
-            setTextColor(ACCENT)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            letterSpacing = 0.14f
-        }, lp(bottom = dp(10)))
-        rail = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        railCol.addView(ScrollView(ctx).apply {
-            isVerticalScrollBarEnabled = false
-            addView(rail, FrameLayout.LayoutParams(MATCH, WRAP))
-        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        if (board == null) {
+            val railCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            railCol.addView(TextView(ctx).apply {
+                text = "LISTS"
+                textSize = 13f
+                setTextColor(ACCENT)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                letterSpacing = 0.14f
+            }, lp(bottom = dp(10)))
+            rail = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            railCol.addView(ScrollView(ctx).apply {
+                isVerticalScrollBarEnabled = false
+                addView(rail, FrameLayout.LayoutParams(MATCH, WRAP))
+            }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        val newListInput = EditText(ctx).apply {
-            hint = "+ New list"
-            textSize = 15f
-            setTextColor(INK)
-            setHintTextColor(FAINT)
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            background = box()
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setOnEditorActionListener { v, _, _ ->
-                val name = text.toString().trim()
-                if (name.isNotEmpty()) {
-                    runCatching {
-                        FamilyLists.mutate(ctx, JSONObject().put("action", "addList").put("name", name))
+            val newListInput = EditText(ctx).apply {
+                hint = "+ New list"
+                textSize = 15f
+                setTextColor(INK)
+                setHintTextColor(FAINT)
+                isSingleLine = true
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                background = box()
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnEditorActionListener { v, _, _ ->
+                    val name = text.toString().trim()
+                    if (name.isNotEmpty()) {
+                        runCatching {
+                            FamilyLists.mutate(ctx, JSONObject().put("action", "addList").put("name", name))
+                        }
+                        setText("")
+                        hideKeyboard(v)
                     }
-                    setText("")
-                    hideKeyboard(v)
+                    true
                 }
-                true
             }
+            railCol.addView(newListInput, lp(top = dp(8)))
+            root.addView(railCol, LinearLayout.LayoutParams(dp(250), MATCH))
         }
-        railCol.addView(newListInput, lp(top = dp(8)))
-        root.addView(railCol, LinearLayout.LayoutParams(dp(250), MATCH))
 
         // Right: items of the selected list -----------------------------------
         val itemsCol = LinearLayout(ctx).apply {
@@ -101,20 +105,22 @@ class ListsTab(
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
         header.addView(itemsTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
-        clearDoneBtn = pill("Clear done") {
-            selectedId?.let {
-                runCatching { FamilyLists.mutate(ctx, JSONObject().put("action", "clearDone").put("listId", it)) }
-            }
-        }
-        header.addView(clearDoneBtn)
-        header.addView(pill("Delete list") {
-            gate {
+        if (board == null) {
+            clearDoneBtn = pill("Clear done") {
                 selectedId?.let {
-                    runCatching { FamilyLists.mutate(ctx, JSONObject().put("action", "deleteList").put("listId", it)) }
-                    selectedId = null
+                    runCatching { FamilyLists.mutate(ctx, JSONObject().put("action", "clearDone").put("listId", it)) }
                 }
             }
-        })
+            header.addView(clearDoneBtn)
+            header.addView(pill("Delete list") {
+                gate {
+                    selectedId?.let {
+                        runCatching { FamilyLists.mutate(ctx, JSONObject().put("action", "deleteList").put("listId", it)) }
+                        selectedId = null
+                    }
+                }
+            })
+        }
         itemsCol.addView(header, lp(bottom = dp(10)))
 
         itemsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -123,31 +129,33 @@ class ListsTab(
             addView(itemsBox, FrameLayout.LayoutParams(MATCH, WRAP))
         }, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        itemInput = EditText(ctx).apply {
-            hint = "+ Add an item"
-            textSize = 16f
-            setTextColor(INK)
-            setHintTextColor(FAINT)
-            isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            background = box()
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-            setOnEditorActionListener { v, _, _ ->
-                val text = text.toString().trim()
-                val id = selectedId
-                if (text.isNotEmpty() && id != null) {
-                    runCatching {
-                        FamilyLists.mutate(ctx, JSONObject()
-                            .put("action", "addItem").put("listId", id).put("text", text))
+        if (board == null) {
+            itemInput = EditText(ctx).apply {
+                hint = "+ Add an item"
+                textSize = 16f
+                setTextColor(INK)
+                setHintTextColor(FAINT)
+                isSingleLine = true
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                background = box()
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                setOnEditorActionListener { v, _, _ ->
+                    val text = text.toString().trim()
+                    val id = selectedId
+                    if (text.isNotEmpty() && id != null) {
+                        runCatching {
+                            FamilyLists.mutate(ctx, JSONObject()
+                                .put("action", "addItem").put("listId", id).put("text", text))
+                        }
+                        setText("")
                     }
-                    setText("")
+                    true
                 }
-                true
             }
+            itemsCol.addView(itemInput, lp(top = dp(10)))
         }
-        itemsCol.addView(itemInput, lp(top = dp(10)))
 
-        root.addView(itemsCol, LinearLayout.LayoutParams(0, MATCH, 1f).apply { leftMargin = dp(18) })
+        root.addView(itemsCol, LinearLayout.LayoutParams(0, MATCH, 1f).apply { if (board == null) leftMargin = dp(18) })
         return root
     }
 
@@ -196,11 +204,32 @@ class ListsTab(
             .first { it.optString("id") == selectedId }
         itemsTitle.text = list.optString("name")
         val items = list.getJSONArray("items")
+        val listId = list.getString("id")
+        renderItems(items, "Nothing here yet", { toggleListItem(listId, it) }) { item ->
+            runCatching {
+                FamilyLists.mutate(ctx, JSONObject().put("action", "deleteItem")
+                    .put("listId", listId).put("itemId", item.optString("id")))
+            }
+        }
+    }
+
+    fun renderDaily(items: JSONArray, emptyMessage: String, toggle: (JSONObject) -> Unit) {
+        itemsTitle.text = checkNotNull(board).heading
+        renderItems(items, emptyMessage, { item ->
+            runCatching { toggle(item) }.onFailure {
+                Toast.makeText(ctx, "Could not save completion", Toast.LENGTH_SHORT).show()
+            }
+        })
+    }
+
+    private fun renderItems(items: JSONArray, emptyMessage: String,
+                            toggle: (JSONObject) -> Unit, delete: ((JSONObject) -> Unit)? = null) {
+        itemsBox.removeAllViews()
         val sorted = (0 until items.length()).map { items.getJSONObject(it) }
             .sortedBy { it.optBoolean("done") }
         if (sorted.isEmpty()) {
             itemsBox.addView(TextView(ctx).apply {
-                text = "Nothing here yet"
+                text = emptyMessage
                 textSize = 15f
                 setTextColor(MUTED)
                 setPadding(0, dp(8), 0, 0)
@@ -212,21 +241,8 @@ class ListsTab(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(10), dp(6), dp(10))
-                setOnClickListener {
-                    runCatching {
-                        FamilyLists.mutate(ctx, JSONObject()
-                            .put("action", "toggleItem")
-                            .put("listId", selectedId).put("itemId", item.optString("id")))
-                    }
-                }
-                setOnLongClickListener {
-                    runCatching {
-                        FamilyLists.mutate(ctx, JSONObject()
-                            .put("action", "deleteItem")
-                            .put("listId", selectedId).put("itemId", item.optString("id")))
-                    }
-                    true
-                }
+                setOnClickListener { toggle(item) }
+                if (delete != null) setOnLongClickListener { delete(item); true }
             }
             row.addView(View(ctx).apply {
                 background = GradientDrawable().apply {
@@ -237,16 +253,35 @@ class ListsTab(
                     }
                 }
             }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(14) })
-            row.addView(TextView(ctx).apply {
+            val content = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            content.addView(TextView(ctx).apply {
                 text = item.optString("text")
                 textSize = 17f
                 setTextColor(if (done) FAINT else INK)
                 paintFlags = if (done) paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                              else paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                if (board == null) {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+            }, lp())
+            val description = item.optString("description")
+            if (board != null && description.isNotBlank()) {
+                content.addView(TextView(ctx).apply {
+                    text = description
+                    textSize = 15f
+                    setTextColor(MUTED)
+                }, lp(top = dp(4)))
+            }
+            row.addView(content, LinearLayout.LayoutParams(0, WRAP, 1f))
             itemsBox.addView(row)
+        }
+    }
+
+    fun toggleListItem(listId: String, item: JSONObject) {
+        runCatching {
+            FamilyLists.mutate(ctx, JSONObject().put("action", "toggleItem")
+                .put("listId", listId).put("itemId", item.optString("id")))
         }
     }
 

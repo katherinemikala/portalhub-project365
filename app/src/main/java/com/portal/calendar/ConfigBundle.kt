@@ -25,13 +25,13 @@ object ConfigBundle {
     private val DATA_FILES = listOf(
         "members.json", "lists.json", "chores.json", "chore_done.json",
         "star_goals.json", "chore_history.json", "mealplan.json",
-        "recipes.json", "magic_done.json", "routines.json", "routine_done.json")
+        "recipes.json", "magic_done.json", "routines.json", "routine_done.json", DailyBoard.COMPLETIONS)
 
-    fun export(ctx: Context): String {
+    fun export(ctx: Context, includeDailyBoards: Boolean = true): String {
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val pj = JSONObject()
         for ((k, v) in prefs.all) {
-            if (k in SKIP_PREFS || v == null) continue
+            if (k in SKIP_PREFS || v == null || (!includeDailyBoards && k == DailyBoard.SOURCES)) continue
             // Type-tagged so import restores the exact SharedPreferences type.
             val (t, value) = when (v) {
                 is Boolean -> "b" to v
@@ -44,6 +44,7 @@ object ConfigBundle {
         }
         val fj = JSONObject()
         for (name in DATA_FILES) {
+            if (!includeDailyBoards && name == DailyBoard.COMPLETIONS) continue
             val f = File(ctx.filesDir, name)
             if (f.exists()) fj.put(name, f.readText())
         }

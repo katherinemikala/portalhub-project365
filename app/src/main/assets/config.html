@@ -337,6 +337,23 @@
   </div>
 
   <div class="card" data-tab="settings">
+    <strong>Project 365</strong>
+    <div style="font-size:13px;color:#737983;margin:6px 0 10px;">Shared lists show their current items. Inbox calendars show events for today and continue processing them as PortalHub commands.</div>
+    <form id="dailyBoards" onsubmit="saveDailyBoards(event)">
+      <fieldset id="dailyBoardFields" disabled style="border:0;padding:0;margin:0;">
+        <label for="daily-workouts">Workouts</label>
+        <select id="daily-workouts"></select>
+        <label for="daily-school">School</label>
+        <select id="daily-school"></select>
+        <label for="daily-chores">Chores</label>
+        <select id="daily-chores"></select>
+        <button type="submit">Save board sources</button>
+      </fieldset>
+    </form>
+    <div id="dailyBoardMsg" class="msgline"></div>
+  </div>
+
+  <div class="card" data-tab="settings">
     <strong>Idle screen</strong>
     <div style="font-size:13px;color:#737983;margin:6px 0 10px;">What the Portal does when no one's touched the board for a while.</div>
     <label style="display:flex;align-items:flex-start;gap:10px;font-size:15px;color:#333a45;margin-bottom:10px;">
@@ -1180,11 +1197,57 @@ function showTab(name){
   }
   document.querySelectorAll('[data-tabbtn]').forEach(b =>
     b.className = b.dataset.tabbtn === name ? '' : 'ghost');
+  if (name === 'settings') loadDailyBoards();
   if (name === 'lists') loadListsP();
   if (name === 'family') loadMembers();
   if (name === 'chores') loadChores();
   if (name === 'routines') loadRoutines();
   if (name === 'meals') loadMeals();
+}
+
+const dailyBoardKeys = ['workouts', 'school', 'chores'];
+
+async function dailyBoardJson(path, options){
+  const response = await fetch(path, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Request failed');
+  return body;
+}
+
+async function loadDailyBoards(){
+  const fields = document.getElementById('dailyBoardFields');
+  fields.disabled = true;
+  try {
+    const [sources, lists, calendars] = await Promise.all([
+      dailyBoardJson('/api/daily-boards'), dailyBoardJson('/api/lists'), fetchFeeds()
+    ]);
+    const options = new Map([['', 'Choose a source']]);
+    lists.forEach(list => options.set('list:' + list.id, 'Shared list: ' + list.name));
+    calendars.filter(cal => cal.kind === 'inbox').forEach(cal =>
+      options.set('inbox:' + cal.url, 'Inbox calendar: ' + cal.name));
+    dailyBoardKeys.forEach(key => {
+      const select = document.getElementById('daily-' + key);
+      const current = sources[key] || '';
+      select.options.length = 0;
+      options.forEach((label, value) => select.add(new Option(label, value)));
+      if (!options.has(current)) select.add(new Option('Unavailable source', current));
+      select.value = current;
+    });
+    fields.disabled = false;
+  } catch(e){ show('dailyBoardMsg', e.message, false); }
+}
+
+async function saveDailyBoards(event){
+  event.preventDefault();
+  const fields = document.getElementById('dailyBoardFields');
+  const body = {};
+  dailyBoardKeys.forEach(key => body[key] = document.getElementById('daily-' + key).value);
+  fields.disabled = true;
+  try {
+    await dailyBoardJson('/api/daily-boards', {method:'POST', body:JSON.stringify(body)});
+    show('dailyBoardMsg', 'Board sources saved', true);
+  } catch(e){ show('dailyBoardMsg', e.message, false); }
+  finally { fields.disabled = false; }
 }
 
 // ----- shared lists -----

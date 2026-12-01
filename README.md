@@ -146,6 +146,8 @@ and no account — just your Wi-Fi.
 
 ## Install
 
+For the household fork, see [Project 365 installation and rollback](docs/PROJECT-365.md).
+
 **No `adb`?** Install straight from a Chromium browser with
 [OpenPortal](https://andronedev.github.io/openportal/apps/com.portal.calendar) — plug the
 Portal in over USB, click install, done. (A community catalog by

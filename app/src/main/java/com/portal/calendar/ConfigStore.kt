@@ -69,6 +69,29 @@ class ConfigStore(ctx: Context) {
         prefs.edit().putString(KEY, clean.toString()).commit() // server thread: durable before the 200 reply
     }
 
+    fun dailySources(): JSONObject = JSONObject(prefs.getString(DailyBoard.SOURCES, "{}") ?: "{}")
+
+    fun dailyCalendarUrls(): Set<String> {
+        val sources = dailySources()
+        return DailyBoard.entries.mapNotNull {
+            sources.optString(it.key).takeIf { source -> source.startsWith("inbox:") }
+                ?.removePrefix("inbox:")
+        }.toSet()
+    }
+
+    fun saveDailySources(json: JSONObject, available: Set<String>) {
+        val current = dailySources()
+        val clean = JSONObject()
+        for (board in DailyBoard.entries) {
+            val source = json.optString(board.key)
+            require(source.isEmpty() || source in available || source == current.optString(board.key)) {
+                "Choose an existing shared list or inbox calendar"
+            }
+            if (source.isNotEmpty()) clean.put(board.key, source)
+        }
+        check(prefs.edit().putString(DailyBoard.SOURCES, clean.toString()).commit())
+    }
+
     /** Set once the setup wizard finishes or is skipped — never auto-launch again. */
     fun wizardDone(): Boolean = prefs.getBoolean("wizard_done", false)
 

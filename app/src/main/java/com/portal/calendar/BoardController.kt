@@ -69,7 +69,8 @@ class BoardController(private val baseCtx: Context) {
     private var lastDayStamp = ""
     private var statusLine = "Starting…"
 
-    // Top-level tabs: 0=Calendar 1=Chores 2=Lists 3=Meals 4=Routines
+    // Project 365 tabs follow the original board tabs.
+    private val originalTabCount = 5
     private var currentTab = 0
     private lateinit var tabButtons: List<TextView>
     private lateinit var tabPanels: List<View>
@@ -77,6 +78,7 @@ class BoardController(private val baseCtx: Context) {
     private lateinit var choresTab: ChoresTab
     private lateinit var mealsTab: MealsTab
     private lateinit var routinesTab: RoutinesTab
+    private lateinit var dailyTabs: List<ListsTab>
 
     private lateinit var clockText: TextView
     private lateinit var dateText: TextView
@@ -229,6 +231,7 @@ class BoardController(private val baseCtx: Context) {
             2 -> listsTab.render()
             3 -> mealsTab.render()
             4 -> routinesTab.render()
+            else -> renderDailyTab()
         }
         refreshFocusables()
     }
@@ -255,12 +258,10 @@ class BoardController(private val baseCtx: Context) {
             store.featureEnabled("chores"),
             store.featureEnabled("lists"),
             store.featureEnabled("meals"),
-            store.featureEnabled("routines", default = false))
+            store.featureEnabled("routines", default = false)) + DailyBoard.entries.map { true }
         tabButtons.forEachIndexed { i, b ->
             b.visibility = if (flags[i]) View.VISIBLE else View.GONE
         }
-        (tabButtons[0].parent as View).visibility =
-            if (flags.drop(1).any { it }) View.VISIBLE else View.GONE
         if (!flags[currentTab]) setTab(0)
         if (::micFab.isInitialized)
             micFab.visibility = if (Gemini.isReady(ctx)) View.VISIBLE else View.GONE
@@ -424,14 +425,16 @@ class BoardController(private val baseCtx: Context) {
         App.instance.kickTasksSync(0)
         if (store.feeds().isEmpty()) {
             events = emptyList()
+            App.instance.lastInboxEvents = emptyMap()
             statusLine = "No calendars configured yet"
             renderAll()
             return
         }
-        sync.requestSync { evs, problems ->
+        sync.requestSync { evs, inbox, problems ->
             if (stopped) return@requestSync // board rebuilt mid-sync — don't touch dead views
             events = evs
             App.instance.lastEvents = evs
+            App.instance.lastInboxEvents = inbox
             statusLine = if (problems.isEmpty())
                 "Updated " + timeFormat().format(Calendar.getInstance().time)
             else problems.joinToString("\n")
@@ -1558,7 +1561,9 @@ class BoardController(private val baseCtx: Context) {
             setPadding(dp(22), dp(12), dp(22), 0)
         }
         val tabs = ArrayList<TextView>()
-        listOf("Calendar", "Chores", "Lists", "Meals", "Routines").forEachIndexed { i, label ->
+        val labels = listOf("Calendar", "Family Chores", "Lists", "Meals", "Routines") +
+            DailyBoard.entries.map { it.label }
+        labels.forEachIndexed { i, label ->
             val t = TextView(ctx).apply {
                 text = label
                 textSize = 15f
@@ -1574,7 +1579,10 @@ class BoardController(private val baseCtx: Context) {
             tabs.add(t)
         }
         tabButtons = tabs
-        outer.addView(tabRow, lpMatchWrap())
+        outer.addView(HorizontalScrollView(ctx).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabRow, FrameLayout.LayoutParams(WRAP, WRAP))
+        }, lpMatchWrap())
 
         val area = FrameLayout(ctx)
         outer.addView(area, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -1627,7 +1635,11 @@ class BoardController(private val baseCtx: Context) {
                 }
             })
         area.addView(routinesTab.view, FrameLayout.LayoutParams(MATCH, MATCH))
-        tabPanels = listOf(weekPanel, choresTab.view, listsTab.view, mealsTab.view, routinesTab.view)
+        dailyTabs = DailyBoard.entries.map { board ->
+            ListsTab(ctx, board).also { area.addView(it.view, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        }
+        tabPanels = listOf(weekPanel, choresTab.view, listsTab.view, mealsTab.view, routinesTab.view) +
+            dailyTabs.map { it.view }
 
         // Nav row -------------------------------------------------------
         // Portrait is too narrow to fit the title + all controls on one line
@@ -1827,14 +1839,23 @@ class BoardController(private val baseCtx: Context) {
             b.background = rounded(if (idx == i) ACCENT else PILL, 18)
             b.setTextColor(if (idx == i) Color.WHITE else INK)
         }
+        val selected = tabButtons[i]
+        selected.requestRectangleOnScreen(android.graphics.Rect(0, 0, selected.width, selected.height))
         when (i) {
             0 -> { renderCalendar(); updateEmptyState() }
             1 -> choresTab.render()
             2 -> listsTab.render()
             3 -> mealsTab.render()
             4 -> routinesTab.render()
+            else -> renderDailyTab()
         }
         refreshFocusables()
+    }
+
+    private fun renderDailyTab() {
+        val index = currentTab - originalTabCount
+        val board = DailyBoard.entries.getOrNull(index) ?: return
+        board.render(ctx, dailyTabs[index], store.dailySources().optString(board.key), App.instance.lastInboxEvents)
     }
 
     private fun placeholderPanel(message: String): FrameLayout =
@@ -2752,6 +2773,10 @@ class BoardController(private val baseCtx: Context) {
         renderToday()
         renderCalendar()
         renderLegend()
+        if (currentTab >= originalTabCount) {
+            renderDailyTab()
+            refreshFocusables()
+        }
         statusText.text = statusLine
         updateEmptyState()
     }
@@ -2795,7 +2820,9 @@ class BoardController(private val baseCtx: Context) {
                     2 -> listsTab.render()
                     3 -> mealsTab.render()
                     4 -> routinesTab.render()
+                    else -> renderDailyTab()
                 }
+                refreshFocusables()
             }
         }
     }
@@ -3021,7 +3048,7 @@ class BoardController(private val baseCtx: Context) {
     }
 
     private fun eventsInRange(rangeStart: Long, rangeEnd: Long): List<EventInstance> =
-        events.filter { it.start < rangeEnd && max(it.end, it.start + 1) > rangeStart }
+        events.filter { it.overlaps(rangeStart, rangeEnd) }
             .sortedWith(compareByDescending<EventInstance> { it.allDay }.thenBy { it.start })
 
     private fun chip(ev: EventInstance, dayStart: Long): View {

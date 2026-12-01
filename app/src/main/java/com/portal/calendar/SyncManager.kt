@@ -10,6 +10,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.TimeZone
 import java.util.concurrent.Executors
@@ -28,8 +30,13 @@ data class EventInstance(
     /** True for any occurrence of a repeating series (deleting removes all). */
     val recurring: Boolean = false,
     /** Text color for anywhere [color] is a solid fill behind this event's text. */
-    val textColor: Int = Color.WHITE
-)
+    val textColor: Int = Color.WHITE,
+    val description: String? = null,
+    val occurrenceStart: Long = start
+) {
+    fun overlaps(rangeStart: Long, rangeEnd: Long): Boolean =
+        start < rangeEnd && max(end, start + 1) > rangeStart
+}
 
 /**
  * Fetches each configured ICS feed, caches the raw text on disk (so the board
@@ -40,10 +47,14 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    fun requestSync(onDone: (events: List<EventInstance>, problems: List<String>) -> Unit) {
+    fun requestSync(
+        onDone: (events: List<EventInstance>, inbox: Map<String, List<EventInstance>>, problems: List<String>) -> Unit
+    ) {
         executor.execute {
             val feeds = store.feeds()
             val all = ArrayList<EventInstance>()
+            val inbox = HashMap<String, List<EventInstance>>()
+            val boardCalendars = store.dailyCalendarUrls()
             val problems = ArrayList<String>()
             // CalDAV servers that didn't answer at all during this pass (connect/timeout, not an
             // HTTP error). Feeds run one after another, so without this a dead server would cost
@@ -52,14 +63,18 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
             for (feed in feeds) {
                 val text = fetchWithCache(feed, problems, unreachable) ?: continue
                 try {
-                    if (feed.kind == "inbox") processInbox(text)
-                    else all.addAll(parseFeed(text, feed))
+                    if (feed.kind == "inbox") {
+                        processInbox(text)
+                        if (feed.url in boardCalendars) {
+                            inbox[feed.url] = parseFeed(text, feed).sortedBy { it.start }
+                        }
+                    } else all.addAll(parseFeed(text, feed))
                 } catch (e: Exception) {
                     problems.add("${feed.name}: unreadable feed (${e.javaClass.simpleName})")
                 }
             }
             all.sortBy { it.start }
-            main.post { onDone(all, problems) }
+            main.post { onDone(all, inbox, problems) }
         }
     }
 
@@ -140,10 +155,10 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
                 val ds = e.dateStart ?: continue
 
                 val evUid = e.uid?.value ?: ""
-                if (evUid.isNotEmpty() && evUid in suppressed) continue // deleted from the board
+                if (feed.kind != "inbox" && evUid.isNotEmpty() && evUid in suppressed) continue // deleted from the board
 
                 // Magic-word events route to lists/chores and never render.
-                val magic = MagicWords.match(e.summary?.value ?: "")
+                val magic = if (feed.kind == "inbox") null else MagicWords.match(e.summary?.value ?: "")
                 if (magic != null) {
                     val uid = e.uid?.value ?: (feed.url + (e.summary?.value ?: ""))
                     // Mark AFTER a successful execute so a failed command
@@ -160,11 +175,29 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
                 val title = e.summary?.value?.trim().takeUnless { it.isNullOrEmpty() } ?: "(untitled)"
                 val loc = e.location?.value?.trim().takeUnless { it.isNullOrEmpty() }
 
-                if (e.recurrenceId != null) {
+                val description = e.description?.value?.trim()
+                // Inbox boards filter by local date, so a recurring all-day event must
+                // keep its span in calendar days across daylight saving transitions.
+                val zone = tz.toZoneId()
+                fun localDate(timestamp: Long) = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+                val allDaySpan = if (allDay && feed.kind == "inbox") {
+                    e.dateEnd?.value?.time?.let {
+                        ChronoUnit.DAYS.between(localDate(ds.value.time), localDate(it)).coerceAtLeast(0)
+                    } ?: e.duration?.value?.let { it.toMillis() / DAY_MS } ?: 1L
+                } else null
+                fun instance(start: Long, recurring: Boolean, occurrenceStart: Long = start): EventInstance {
+                    val end = if (allDaySpan == null) start + durMs
+                    else localDate(start).plusDays(allDaySpan).atStartOfDay(zone).toInstant().toEpochMilli()
+                    return EventInstance(start, end, allDay, title, loc, feed.name, feed.color,
+                        evUid, recurring, textColor, description, occurrenceStart)
+                }
+
+                val recurrenceId = e.recurrenceId
+                if (recurrenceId != null) {
                     // Edited single instance: add as-is (part of a series).
                     val s = ds.value.time
                     if (s + durMs >= windowStart && s <= windowEnd)
-                        out.add(EventInstance(s, s + durMs, allDay, title, loc, feed.name, feed.color, evUid, true, textColor))
+                        out.add(instance(s, true, recurrenceId.value.time))
                     continue
                 }
 
@@ -172,7 +205,7 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
                 if (!recurring) {
                     val s = ds.value.time
                     if (s + durMs >= windowStart && s <= windowEnd)
-                        out.add(EventInstance(s, s + durMs, allDay, title, loc, feed.name, feed.color, evUid, false, textColor))
+                        out.add(instance(s, false))
                 } else {
                     val skips = e.uid?.value?.let { overridden[it] }
                     // Honors RRULE + RDATE + EXDATE. Expand in the EVENT's own
@@ -189,7 +222,7 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
                         if (occ.time > windowEnd) break
                         if (occ.time + durMs < windowStart) continue
                         if (skips?.contains(occ.time) == true) continue
-                        out.add(EventInstance(occ.time, occ.time + durMs, allDay, title, loc, feed.name, feed.color, evUid, true, textColor))
+                        out.add(instance(occ.time, true))
                     }
                 }
             }

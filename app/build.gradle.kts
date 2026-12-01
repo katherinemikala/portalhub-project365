@@ -7,12 +7,13 @@ android {
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.portal.calendar"
+    // Keep PortalHub installed so Project 365 can be tried and rolled back safely.
+    applicationId = "com.portal.calendar.project365"
     minSdk = 28
     // Portal+ gen-1 is API 28; staying at 28 avoids newer background restrictions.
     targetSdk = 28
-    versionCode = 27
-    versionName = "3.6"
+    versionCode = 1
+    versionName = "0.1.0"
   }
 
   buildTypes {

@@ -68,6 +68,17 @@ class ConfigServer(
             Members.save(ctx, readBody(s))
             json(Members.publicJson(ctx))
         }
+        s.uri == "/api/daily-boards" && s.method == Method.GET ->
+            json(store.dailySources().toString())
+        s.uri == "/api/daily-boards" && s.method == Method.POST -> {
+            val sources = org.json.JSONArray(FamilyLists.json(ctx))
+            val available = (0 until sources.length()).map {
+                "list:" + sources.getJSONObject(it).getString("id")
+            } + store.feeds().filter { it.kind == "inbox" }.map { "inbox:" + it.url }
+            store.saveDailySources(org.json.JSONObject(readBody(s)), available.toSet())
+            onConfigChanged()
+            json(store.dailySources().toString())
+        }
         s.uri == "/api/lists" && s.method == Method.GET ->
             json(FamilyLists.json(ctx))
         s.uri == "/api/lists" && s.method == Method.POST ->
@@ -292,7 +303,7 @@ class ConfigServer(
             json(FamilySync.snapshotJson(ctx))
         // Mirror-all: the hub's whole config bundle (includes feeds + credentials).
         s.uri == "/api/family/full" && s.method == Method.GET ->
-            newFixedLengthResponse(Response.Status.OK, "text/plain", ConfigBundle.export(ctx))
+            newFixedLengthResponse(Response.Status.OK, "text/plain", ConfigBundle.export(ctx, includeDailyBoards = false))
         s.uri == "/api/effects" && s.method == Method.GET ->
             json("{\"enabled\":${store.choreEffects()}}")
         s.uri == "/api/effects" && s.method == Method.POST -> {
