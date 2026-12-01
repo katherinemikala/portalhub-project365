@@ -64,9 +64,10 @@ class SyncManager(private val ctx: Context, private val store: ConfigStore) {
                 val text = fetchWithCache(feed, problems, unreachable) ?: continue
                 try {
                     if (feed.kind == "inbox") {
-                        processInbox(text)
                         if (feed.url in boardCalendars) {
                             inbox[feed.url] = parseFeed(text, feed).sortedBy { it.start }
+                        } else {
+                            processInbox(text)
                         }
                     } else all.addAll(parseFeed(text, feed))
                 } catch (e: Exception) {

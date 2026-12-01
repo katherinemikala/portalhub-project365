@@ -22,7 +22,7 @@ Project 365 installs as `com.portal.calendar.project365` alongside PortalHub (`c
 
 4. In the same setup page, go to **Settings → Project 365**, choose a shared list or inbox calendar for each board and save. On the Portal, swipe across the tab strip if a tab is off-screen. The original Chores tab is labeled **Family Chores**.
 
-A shared list is undated, so the board shows its current items and checkmarks. An inbox calendar displays events that overlap today's date on the Portal, with their descriptions. Inbox events still run through PortalHub's existing command processing. Inbox checkmarks are stored on this Portal and included in manual Project 365 backups. Shared list checkmarks follow the list's existing sync behavior.
+A shared list is undated, so the board shows its current items and checkmarks. An inbox calendar displays events that overlap today's date on the Portal, with their descriptions. Assigned inbox calendars feed their Project 365 boards only. Unassigned inbox calendars continue processing PortalHub commands. Items already created in shared lists stay there. Inbox checkmarks are stored on this Portal and included in manual Project 365 backups. Shared list checkmarks follow the list's existing sync behavior.
 
 ## Roll back
 

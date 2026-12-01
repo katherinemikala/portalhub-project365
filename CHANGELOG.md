@@ -1,5 +1,9 @@
 # Changelog
 
+## Project 365 v0.1.1
+
+- Assigned inbox calendars feed their Project 365 boards without creating shared list items or chores. Unassigned inbox calendars keep processing PortalHub commands.
+
 ## Project 365 v0.1.0
 
 - Added Workouts, School and Chores tabs with Today's Workouts, Today's Assignments and Today's Chores headings.
